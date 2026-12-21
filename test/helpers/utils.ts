@@ -14,6 +14,7 @@ export function processArguments(): {
   transfer: boolean;
   sell: boolean;
   buy: boolean;
+  keysFile: string | undefined;
 } {
   const chainName = process.env.CHAIN ?? "mina:local";
   const useAdvancedAdmin = process.env.ADVANCED ?? "false";
@@ -32,7 +33,8 @@ export function processArguments(): {
     chainName !== "mina:local" &&
     chainName !== "mina:devnet" &&
     chainName !== "mina:lightnet" &&
-    chainName !== "zeko:testnet"
+    chainName !== "zeko:testnet" &&
+    chainName !== "mina:testnet"
   )
     throw new Error("Invalid chain name");
 
@@ -50,5 +52,6 @@ export function processArguments(): {
     transfer,
     sell,
     buy,
+    keysFile: process.env.KEYS,
   };
 }
