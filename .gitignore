@@ -17,3 +17,10 @@ dist/
 .silvana/
 .claude/
 data/
+
+# Mesa upgrade, Phase 0: keep secrets and prover caches out of git
+.env*
+!.env.example
+!.env.*.example
+*.pem
+cache-*/
