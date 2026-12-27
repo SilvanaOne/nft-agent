@@ -5,12 +5,15 @@
   "type": "module",
   "license": "Apache-2.0",
   "scripts": {
+    "build": "rm -rf dist && tsc",
     "typecheck": "tsc --noEmit",
+    "deploy:dry": "silvana-cloud deploy --dry -v",
+    "deploy:agent": "silvana-cloud deploy -v",
     "test": "node --enable-source-maps --import tsx --test test/unit.test.ts",
     "local": "CHAIN=mina:local CLOUD=local DEPLOY=true MINT=true TRANSFER=true SELL=true BUY=true O1JS_BACKEND=${O1JS_BACKEND:-native} node --enable-source-maps --import tsx --test test/agent.test.ts",
     "devnet:agent:local": "CHAIN=mina:devnet CLOUD=local DEPLOY=true MINT=true TRANSFER=true SELL=true BUY=true O1JS_BACKEND=${O1JS_BACKEND:-native} node --enable-source-maps --import tsx --env-file=data/mesa/secrets.env --env-file=data/mesa/test.env --test test/agent.test.ts",
     "devnet:agent:restart": "CHAIN=mina:devnet CLOUD=local MINT=true TRANSFER=true SELL=true BUY=true O1JS_BACKEND=${O1JS_BACKEND:-native} node --enable-source-maps --import tsx --env-file=data/mesa/secrets.env --env-file=data/mesa/test.env --test test/agent.test.ts",
-    "devnet:agent:cloud": "CHAIN=mina:devnet DEPLOY=true MINT=true TRANSFER=true SELL=true BUY=true O1JS_BACKEND=${O1JS_BACKEND:-native} node --enable-source-maps --import tsx --env-file=data/mesa/secrets.env --env-file=data/mesa/test.env --test test/agent.test.ts",
+    "devnet:agent:cloud": "CHAIN=mina:devnet DEPLOY=true MINT=true TRANSFER=true SELL=true BUY=true O1JS_BACKEND=${O1JS_BACKEND:-native} node --enable-source-maps --import tsx --env-file=data/mesa/secrets.env --env-file=data/mesa/test.env --env-file=data/mesa/deploy.env --test test/agent.test.ts",
     "cms": "node --enable-source-maps --import tsx --env-file=data/mesa/test.env --test test/cms.test.ts",
     "coverage": "rm -rf coverage && c8 npm run local",
     "update": "ncu -i -u --root -ws"

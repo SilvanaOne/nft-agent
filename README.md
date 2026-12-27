@@ -30,6 +30,22 @@ KEYS=data/B62....json npm run devnet:agent:restart
 
 `npm run devnet:agent:cloud` sends the jobs to an agent that is deployed in the cloud.
 
+## Deploy
+
+```sh
+npm run build         # compiles into dist, like the cloud does
+npm run deploy:dry    # only creates the package in .silvana, look at it with unzip -l
+npm run deploy:agent  # deploys the agent
+```
+
+The scripts use `silvana-cloud` of the npm package `silvana-cli`, installed with `npm install -g silvana-cli`. It reads the access token from `.silvana/config.json`, and it sends the settings of the agent from `.env` encrypted, not in the package. Here `.env` is a link to `data/mesa/deploy.env`:
+
+```sh
+ln -s data/mesa/deploy.env .env
+```
+
+Raise `version` in `package.json` before each deploy: the cloud refuses the version that is already in use. With `-v`, `silvana-cloud` prints the access token, so do not share its output.
+
 ## Settings
 
 The agent reads these variables:
@@ -45,7 +61,7 @@ The agent reads these variables:
 | `MINATOKENS_API_URL` | Optional, another server with the same API, for example `https://<host>/api/v1/` |
 | `BLOCKBERRY_API` | Optional, a key of Blockberry. Without it, the agent finds only transactions in the last 20 blocks |
 
-The devnet tests read `data/mesa/secrets.env` and `data/mesa/test.env`. The second file has `WALLET` and `TEST_KEYS_FILE`, a JSON file with the test accounts: `{ "accounts": [{ "role", "publicKey", "privateKey" }] }`. The roles are `admin`, `user1` to `user4`, `topup`, `bidder` and `buyer`. For `devnet:agent:cloud`, it also has `JWT` and `ZKCW_API_URL`. Git ignores the folder `data`.
+The devnet tests read `data/mesa/secrets.env` and `data/mesa/test.env`. The second file has `WALLET` and `TEST_KEYS_FILE`, a JSON file with the test accounts: `{ "accounts": [{ "role", "publicKey", "privateKey" }] }`. The roles are `admin`, `user1` to `user4`, `topup`, `bidder` and `buyer`. For `devnet:agent:cloud`, it also has `JWT`, and `ZKCW_API_URL` for another server than the usual one. This test takes `WALLET` from `data/mesa/deploy.env`, as the deployed agent does. Git ignores the folder `data`.
 
 ## Examples
 
