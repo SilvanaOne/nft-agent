@@ -77,13 +77,13 @@ describe("Settings", () => {
   });
 
   it("should use the cache folder of the cloud", () => {
-    const cloud = { cache: "/mnt/cache", chain: "mina:devnet" } as const;
-    const folder = (isLocalCloud: boolean) =>
-      proverCache({ ...cloud, isLocalCloud }).cacheDirectory;
-    assert.strictEqual(folder(false), "/mnt/cache");
-    assert.strictEqual(folder(true), "/mnt/cache/devnet/o1js-3.1.0");
+    const cache = "/mnt/cache";
+    const folder = (chain: "mina:devnet" | "mina:mainnet") =>
+      proverCache({ cache, chain }).cacheDirectory;
+    assert.strictEqual(folder("mina:devnet"), "/mnt/cache/devnet/o1js-3.1.0");
+    assert.strictEqual(folder("mina:mainnet"), "/mnt/cache/mainnet/o1js-3.1.0");
     const isWritable = (cacheReadOnly?: boolean) =>
-      proverCache({ ...cloud, isLocalCloud: false, cacheReadOnly }).canWrite;
+      proverCache({ cache, chain: "mina:devnet", cacheReadOnly }).canWrite;
     assert.deepStrictEqual([isWritable(), isWritable(true)], [true, false]);
   });
 
