@@ -1,153 +1,51 @@
-export async function fetchPins(
-  maxPins: number | undefined = undefined
-): Promise<any[]> {
-  const PIN_QUERY = `https://api.pinata.cloud/data/pinList?status=pinned&pageLimit=1000&includeCount=false`;
+import { PinataSDK } from "pinata";
+import type { AgentEnv } from "./env.js";
 
-  const wait = (milliseconds: number) => {
-    return new Promise((resolve) => {
-      setTimeout(resolve, milliseconds);
-    });
-  };
-  try {
-    console.log("Fetching pins...");
-    let pinHashes: any[] = [];
-    let pageOffset = 0;
-    let hasMore = true;
-    let count = 0;
-
-    while (hasMore === true && count < 10) {
-      try {
-        const response = await fetch(`${PIN_QUERY}&pageOffset=${pageOffset}`, {
-          method: "GET",
-          headers: {
-            accept: "application/json",
-            Authorization: "Bearer " + process.env.PINATA_JWT,
-          },
-        });
-        const responseData = await response.json();
-        //console.log(responseData);
-        const rows = responseData?.rows;
-
-        if (rows === undefined || rows?.length === 0) {
-          hasMore = false;
-        } else {
-          pinHashes.push(...rows);
-          const itemsReturned = rows.length;
-          pageOffset += itemsReturned;
-          console.log("Page offset: ", pageOffset);
-          await wait(300);
-          if (maxPins !== undefined && pinHashes.length >= maxPins)
-            hasMore = false;
-        }
-      } catch (error) {
-        console.log(error);
-        break;
-      }
-    }
-    console.log("Total pins fetched: ", pinHashes.length);
-    return pinHashes;
-  } catch (error) {
-    console.log(error);
-    return [];
-  }
+/** The metadata of a file in the Pinata account. */
+export interface PinKeyvalues {
+  name: string;
+  collectionAddress: string;
+  nftAddress?: string;
+  address?: string;
+  chain: string;
+  developer: string;
+  repo: string;
+  project: string;
 }
 
-export async function fetchPin(pin: string): Promise<any> {
-  const PIN_QUERY = `https://api.pinata.cloud/data/pinList?status=pinned&cid=${pin}`;
-
-  const wait = (milliseconds: number) => {
-    return new Promise((resolve) => {
-      setTimeout(resolve, milliseconds);
-    });
-  };
-  try {
-    //console.log("Fetching pins...");
-    let pinHashes: any[] = [];
-    let pageOffset = 0;
-    let hasMore = true;
-    let count = 0;
-
-    while (hasMore === true && count < 10) {
-      try {
-        const response = await fetch(`${PIN_QUERY}&pageOffset=${pageOffset}`, {
-          method: "GET",
-          headers: {
-            accept: "application/json",
-            Authorization: "Bearer " + process.env.PINATA_JWT,
-          },
-        });
-        const responseData = await response.json();
-        //console.log(responseData);
-        const rows = responseData?.rows;
-
-        if (rows === undefined || rows?.length === 0) {
-          hasMore = false;
-        } else {
-          pinHashes.push(...rows);
-          const itemsReturned = rows.length;
-          pageOffset += itemsReturned;
-          //console.log("Page offset: ", pageOffset);
-          await wait(300);
-        }
-      } catch (error) {
-        console.log(error);
-        break;
-      }
-    }
-    //console.log("Total pins fetched: ", pinHashes.length);
-    if (pinHashes.length > 1) {
-      console.error("Error: wrong number of pins:", pinHashes.length);
-      return undefined;
-    }
-    if (pinHashes.length === 0) {
-      return undefined;
-    }
-    return pinHashes[0];
-  } catch (error) {
-    console.log(error);
-    return undefined;
-  }
+export function pinataClient(env: AgentEnv): PinataSDK {
+  if (!env.PINATA_JWT) throw new Error("PINATA_JWT is not set");
+  return new PinataSDK({
+    pinataJwt: env.PINATA_JWT,
+    pinataGateway: env.PINATA_GATEWAY_URL,
+    pinataGatewayKey: env.PINATA_GATEWAY_API_KEY,
+  });
 }
 
+/** Tells whether the file is in the Pinata account already. */
+export async function isPinned(params: {
+  hash: string;
+  env: AgentEnv;
+}): Promise<boolean> {
+  const { hash, env } = params;
+  const { files } = await pinataClient(env).files.public.list().cid(hash);
+  return files.length > 0;
+}
+
+/** Asks Pinata to find the file on IPFS and to keep it. Pinata does it later, and returns the status of the request. */
 export async function pinToPinata(params: {
   hash: string;
-  keyvalues: {
-    name: string;
-    collectionAddress: string;
-    nftAddress?: string;
-    address?: string;
-    chain: string;
-    developer: string;
-    repo: string;
-    project: string;
-  };
-}): Promise<string | undefined> {
-  const { hash, keyvalues } = params;
-  try {
-    const pinataData = {
-      hashToPin: hash,
-      pinataMetadata: {
-        keyvalues,
-      },
-    };
-
-    const options = {
-      method: "POST",
-      headers: {
-        Authorization: "Bearer " + process.env.PINATA_JWT,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(pinataData),
-    };
-
-    const response = await fetch(
-      "https://api.pinata.cloud/pinning/pinByHash",
-      options
-    );
-    const result = await response.json();
-    return result;
-  } catch (error: any) {
-    console.error("pinToPinata error:", error?.message, params);
-    return undefined;
-  }
+  keyvalues: PinKeyvalues;
+  env: AgentEnv;
+}): Promise<string> {
+  const { hash, keyvalues, env } = params;
+  const { name, ...rest } = keyvalues;
+  // Pinata accepts only strings
+  const metadata = Object.fromEntries(
+    Object.entries(rest).filter(([_, value]) => typeof value === "string")
+  );
+  const { status } = await pinataClient(env).upload.public.cid(hash, {
+    metadata: { name, keyvalues: metadata },
+  });
+  return status;
 }

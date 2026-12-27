@@ -10,7 +10,7 @@ import {
   TokenId,
 } from "o1js";
 import { NftAPI } from "@silvana-one/mina-prover";
-import { TEST_ACCOUNTS } from "./helpers/config.js";
+import { loadTestAccounts } from "./helpers/config.js";
 import {
   randomBanner,
   randomImage,
@@ -18,13 +18,6 @@ import {
   randomText,
 } from "./helpers/metadata.js";
 import { processArguments } from "./helpers/utils.js";
-import {
-  ApolloClient,
-  ApolloLink,
-  gql,
-  HttpLink,
-  InMemoryCache,
-} from "@apollo/client/core";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -41,44 +34,30 @@ const JWT: string = process.env.JWT!;
 const CMS_API_KEY = process.env.CMS_API_KEY!;
 const CMS_ENDPOINT = process.env.CMS_ENDPOINT!;
 
-const backend = new HttpLink({
-  uri: CMS_ENDPOINT,
-  headers: {
-    Authorization: `Bearer ${CMS_API_KEY}`,
-  },
-});
-
-const client = new ApolloClient({
-  link: ApolloLink.split(
-    (operation) => operation.getContext().clientName === "backend",
-    backend,
-    backend
-  ),
-  cache: new InMemoryCache(),
-});
+async function queryCms(query: string): Promise<unknown> {
+  const response = await fetch(CMS_ENDPOINT, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${CMS_API_KEY}`,
+    },
+    body: JSON.stringify({ query }),
+  });
+  if (!response.ok) throw new Error(`CMS: ${response.status}`);
+  const { data, errors } = (await response.json()) as {
+    data?: unknown;
+    errors?: unknown;
+  };
+  if (errors) throw new Error(`CMS: ${JSON.stringify(errors)}`);
+  return data;
+}
 
 const { TestPublicKey } = Mina;
 type TestPublicKey = Mina.TestPublicKey;
 const collectionKey = TestPublicKey.random();
 const nftKey = TestPublicKey.random();
-// Log full keypairs (public + private) for every generated contract address so
-// the deployed contracts can be upgraded later — the private key is required to
-// authorize a future upgrade and is otherwise unrecoverable.
-console.log("collection contract:", {
-  publicKey: collectionKey.toBase58(),
-  privateKey: collectionKey.key.toBase58(),
-});
-console.log("nft contract:", {
-  publicKey: nftKey.toBase58(),
-  privateKey: nftKey.key.toBase58(),
-});
 const tokenId = TokenId.derive(collectionKey);
-const keys = TEST_ACCOUNTS.map((account) =>
-  TestPublicKey.fromBase58(account.privateKey)
-);
-
-assert(keys.length >= 8, "Invalid keys");
-const [admin, user1, user2, user3, user4, topup, bidder, buyer] = keys;
+const { admin } = loadTestAccounts();
 
 setNumberOfWorkers(8);
 
@@ -92,14 +71,13 @@ const {
   transfer,
   sell,
   buy,
-  useAdvancedAdmin,
 } = args;
 
 describe("CMS", async () => {
   it.skip("should read schema", async () => {
     try {
       // Define the GraphQL query to fetch the schema
-      const GET_SCHEMA = gql`
+      const GET_SCHEMA = `
         {
           __schema {
             types {
@@ -123,26 +101,18 @@ describe("CMS", async () => {
         }
       `;
 
-      // Execute the query with the Apollo client
-      const result = await client.query({
-        query: GET_SCHEMA,
-        context: {
-          clientName: "backend",
-        },
-      });
-
-      //console.log("CMS Schema:", result.data);
+      const data = await queryCms(GET_SCHEMA);
 
       const helpersDir = "./test/helpers";
       const schemaPath = path.join(helpersDir, "schema.json");
       await fs.promises.writeFile(
         schemaPath,
-        JSON.stringify(result.data, null, 2),
+        JSON.stringify(data, null, 2),
         "utf8"
       );
 
       console.log(`Schema saved to ${schemaPath}`);
-      assert(result.data, "No data received from CMS");
+      assert(data, "No data received from CMS");
     } catch (error) {
       console.error("Error fetching data from CMS:", error);
       throw error;

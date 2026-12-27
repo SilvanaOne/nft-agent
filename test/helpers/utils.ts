@@ -1,57 +1,34 @@
 import { CanonicalBlockchain } from "@silvana-one/api";
 
-export function processArguments(): {
-  chain: CanonicalBlockchain;
-  useAdvancedAdmin: boolean;
+export interface TestArguments {
+  chain: Exclude<CanonicalBlockchain, "mina:mainnet">;
   useLocalCloudWorker: boolean;
-  withdraw: boolean;
-  noLog: boolean;
-  approveTransfer: boolean;
-  shares: boolean;
-  readOnly: boolean;
   deploy: boolean;
   mint: boolean;
   transfer: boolean;
   sell: boolean;
   buy: boolean;
+  /** The file with the keys of a collection that exists already. */
   keysFile: string | undefined;
-} {
-  const chainName = process.env.CHAIN ?? "mina:local";
-  const useAdvancedAdmin = process.env.ADVANCED ?? "false";
-  const withdraw = process.env.WITHDRAW ?? "false";
-  const noLog = process.env.NO_LOG ?? "false";
-  const approveTransfer = process.env.APPROVE_TRANSFER ?? "false";
-  const shares = process.env.SHARES ?? "false";
-  const readOnly = process.env.READ_ONLY ?? "false";
-  const useLocalCloudWorker = process.env.CLOUD === "local";
-  const deploy = process.env.DEPLOY === "true";
-  const mint = process.env.MINT === "true";
-  const transfer = process.env.TRANSFER === "true";
-  const sell = process.env.SELL === "true";
-  const buy = process.env.BUY === "true";
+}
+
+export function processArguments(): TestArguments {
+  const chain = process.env.CHAIN ?? "mina:local";
   if (
-    chainName !== "mina:local" &&
-    chainName !== "mina:devnet" &&
-    chainName !== "mina:lightnet" &&
-    chainName !== "zeko:testnet" &&
-    chainName !== "mina:testnet"
+    chain !== "mina:local" &&
+    chain !== "mina:devnet" &&
+    chain !== "mina:lightnet"
   )
-    throw new Error("Invalid chain name");
+    throw new Error("CHAIN must be mina:local, mina:devnet or mina:lightnet");
 
   return {
-    chain: chainName,
-    useAdvancedAdmin: useAdvancedAdmin === "true",
-    useLocalCloudWorker,
-    withdraw: withdraw === "true",
-    noLog: noLog === "true",
-    approveTransfer: approveTransfer === "true",
-    shares: shares === "true",
-    readOnly: readOnly === "true",
-    deploy,
-    mint,
-    transfer,
-    sell,
-    buy,
+    chain,
+    useLocalCloudWorker: process.env.CLOUD === "local",
+    deploy: process.env.DEPLOY === "true",
+    mint: process.env.MINT === "true",
+    transfer: process.env.TRANSFER === "true",
+    sell: process.env.SELL === "true",
+    buy: process.env.BUY === "true",
     keysFile: process.env.KEYS,
   };
 }

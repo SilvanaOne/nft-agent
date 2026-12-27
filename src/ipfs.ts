@@ -1,14 +1,17 @@
-import { PinataSDK } from "pinata";
+import type { AgentEnv } from "./env.js";
+import { pinataClient } from "./pinata.js";
 
-const pinataJwt = process.env.PINATA_JWT;
-const pinataGateway = process.env.PINATA_GATEWAY_URL;
-const pinataGatewayKey = process.env.PINATA_GATEWAY_API_KEY;
-
-const pinata = new PinataSDK({
-  pinataJwt,
-  pinataGateway,
-  pinataGatewayKey,
-});
+function checkEnv(env: AgentEnv): void {
+  if (
+    !env.PINATA_JWT ||
+    !env.PINATA_GATEWAY_URL ||
+    !env.PINATA_GATEWAY_API_KEY
+  ) {
+    throw new Error(
+      "PINATA_JWT, PINATA_GATEWAY_URL, or PINATA_GATEWAY_API_KEY is not set"
+    );
+  }
+}
 
 export async function saveToIPFS(params: {
   data: string;
@@ -16,14 +19,11 @@ export async function saveToIPFS(params: {
   owner?: string;
   days?: number;
   description?: string;
+  env: AgentEnv;
 }): Promise<string | undefined> {
   try {
-    if (!pinataJwt || !pinataGateway || !pinataGatewayKey) {
-      throw new Error(
-        "PINATA_JWT, PINATA_GATEWAY_URL, or PINATA_GATEWAY_API_KEY is not set"
-      );
-    }
-    const { data, filename, owner, days, description } = params;
+    const { data, filename, owner, days, description, env } = params;
+    checkEnv(env);
     if (data === undefined || data === null) throw new Error("data is not set");
     if (typeof data !== "string") throw new Error("data is not a string");
     if (data.length === 0) throw new Error("data is empty");
@@ -42,7 +42,7 @@ export async function saveToIPFS(params: {
       mime_type: "text/plain",
     };
 
-    const upload = await pinata.upload.public
+    const upload = await pinataClient(env).upload.public
       .file(file, {
         metadata: {
           name: filename ?? "da",
@@ -61,18 +61,15 @@ export async function saveToIPFS(params: {
 
 export async function readFromIPFS(params: {
   blobId: string;
+  env: AgentEnv;
 }): Promise<string | undefined> {
-  const { blobId } = params;
+  const { blobId, env } = params;
   if (!blobId) {
     throw new Error("blobId is not set");
   }
   try {
-    if (!pinataJwt || !pinataGateway || !pinataGatewayKey) {
-      throw new Error(
-        "PINATA_JWT, PINATA_GATEWAY_URL, or PINATA_GATEWAY_API_KEY is not set"
-      );
-    }
-    const url = await getIPFSUrl({ blobId });
+    checkEnv(env);
+    const url = getIPFSUrl({ blobId, env });
     const response = await fetch(url);
     if (!response.ok) {
       throw new Error("Failed to fetch from IPFS");
@@ -80,25 +77,26 @@ export async function readFromIPFS(params: {
     const data = await response.text();
     return data;
   } catch (error: any) {
-    console.error("Read from IPFS failed", error);
+    // the error can contain the address with the token of the gateway
+    console.error("Read from IPFS failed", error?.message);
     return undefined;
   }
 }
 
-export async function getIPFSUrl(params: { blobId: string }): Promise<string> {
-  const { blobId } = params;
+/** The address contains the token of the gateway: do not log it. */
+export function getIPFSUrl(params: { blobId: string; env: AgentEnv }): string {
+  const { blobId, env } = params;
   if (!blobId) {
     throw new Error("blobId is not set");
   }
-  const gateway =
-    process.env.PINATA_GATEWAY_URL ?? "https://gateway.pinata.cloud/ipfs/";
-  const apiToken = process.env.PINATA_GATEWAY_API_KEY;
+  const gateway = env.PINATA_GATEWAY_URL ?? "gateway.pinata.cloud";
+  const apiToken = env.PINATA_GATEWAY_API_KEY;
 
-  const url =
+  return (
     "https://" +
     gateway +
     "/ipfs/" +
     blobId +
-    (apiToken ? "?pinataGatewayToken=" + apiToken : "");
-  return url;
+    (apiToken ? "?pinataGatewayToken=" + apiToken : "")
+  );
 }

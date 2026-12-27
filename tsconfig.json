@@ -2,10 +2,10 @@
   "compilerOptions": {
     "rootDir": "./",
     "outDir": "dist",
-    "baseUrl": ".", // affects where output files end up
     "target": "ESNext", // goal: ship *the most modern syntax* that is supported by *all* browsers that support our Wasm
     "module": "NodeNext", // allow top-level await
     "moduleResolution": "NodeNext", // comply with node + "type": "module"
+    "types": ["node"],
     "esModuleInterop": true, // to silence jest
 
     "experimentalDecorators": true, // needed for decorators
@@ -22,10 +22,5 @@
     "preserveSymlinks": true
   },
   "include": ["**/*.ts", "package.json"],
-  "exclude": ["node_modules", "dist"],
-  "ts-node": {
-    "experimentalSpecifierResolution": "node",
-    "transpileOnly": true,
-    "esm": true
-  }
+  "exclude": ["node_modules", "dist"]
 }

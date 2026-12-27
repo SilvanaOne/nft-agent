@@ -4,6 +4,7 @@ import {
   sleep,
   TransactionMetadata,
   CloudTransaction,
+  isEnvironmentPoisoned,
 } from "@silvana-one/prover";
 
 import {
@@ -23,9 +24,7 @@ import {
   NftSellTransactionParams,
   NftMintTransactionParams,
   NftApproveTransactionParams,
-  CanonicalBlockchain,
 } from "@silvana-one/api";
-import { Collection, AdvancedCollection } from "@silvana-one/nft";
 import {
   contractList,
   tokenVerificationKeys,
@@ -42,7 +41,36 @@ import { pinIfNeeded } from "./pin.js";
 import { nanoid } from "nanoid";
 import { txStatus } from "./txstatus.js";
 import { updateNftInfo, NFTtransaction } from "./monitoring.js";
-const WALLET = process.env.WALLET;
+import { AgentEnv, agentEnv } from "./env.js";
+import { proverCache } from "./cache.js";
+
+/** All contracts that a transaction of the agent can need. */
+const NFT_CONTRACTS = [
+  "Collection",
+  "AdvancedCollection",
+  "NFT",
+  "NFTAdmin",
+  "NFTAdvancedAdmin",
+  "NonFungibleTokenOfferContract",
+  "NonFungibleTokenAdvancedOfferContract",
+];
+
+/**
+ * The contract in this version of the agent is not the one that the network expects.
+ * It happens again with every attempt: the agent needs another version of the packages.
+ */
+export class VerificationKeyMismatchError extends Error {
+  readonly name = "VerificationKeyMismatchError";
+  constructor(
+    readonly contract: string,
+    readonly expected: string,
+    readonly actual: string
+  ) {
+    super(
+      `Verification key of ${contract}: expected hash ${expected}, compiled hash ${actual}`
+    );
+  }
+}
 
 export class NFTAgent extends zkCloudWorker {
   static verificationKeys: {
@@ -50,106 +78,83 @@ export class NFTAgent extends zkCloudWorker {
   } = {};
 
   readonly cache: Cache;
+  readonly env: AgentEnv;
 
   constructor(cloud: Cloud) {
     super(cloud);
-    this.cache = Cache.FileSystem(this.cloud.cache);
+    this.cache = proverCache(cloud);
+    // not visible in logs, it contains secrets
+    this.env = {};
+    Object.defineProperty(this, "env", {
+      value: agentEnv(cloud),
+      enumerable: false,
+    });
+  }
+
+  private get verificationKeyTable() {
+    return tokenVerificationKeys[
+      this.cloud.chain === "mina:mainnet" ? "mainnet" : "devnet"
+    ].vk;
+  }
+
+  private get wallet(): string {
+    if (!this.env.WALLET) throw new Error("WALLET is undefined");
+    return this.env.WALLET;
+  }
+
+  /** Compiles a contract once for each process, and checks its verification key. */
+  private async compileContract(name: string): Promise<void> {
+    const contract = contractList[name];
+    const expected = this.verificationKeyTable[name]?.hash;
+    if (!NFT_CONTRACTS.includes(name) || !contract || !expected)
+      throw new Error(`Contract ${name} is not supported`);
+    if (!NFTAgent.verificationKeys[name]) {
+      console.time(`compiled ${name}`);
+      NFTAgent.verificationKeys[name] = (
+        await contract.compile({ cache: this.cache })
+      ).verificationKey;
+      console.timeEnd(`compiled ${name}`);
+    }
+    const actual = NFTAgent.verificationKeys[name].hash.toJSON();
+    if (actual !== expected)
+      throw new VerificationKeyMismatchError(name, expected, actual);
   }
 
   private async compile(params: {
-    compileAdmin?: boolean;
     adminType?: NftAdminType;
     verificationKeyHashes: string[];
   }): Promise<void> {
     console.log("Compile", params);
-    const {
-      compileAdmin = false,
-      adminType = "standard",
-      verificationKeyHashes,
-    } = params;
-    try {
-      console.time("compiled");
-      const vk =
-        tokenVerificationKeys[
-          this.cloud.chain === "mina:mainnet" ? "mainnet" : "devnet"
-        ].vk;
-      for (const hash of verificationKeyHashes) {
-        const [key, item] =
-          Object.entries(vk).find(([_, item]) => item.hash === hash) || [];
-        if (!key) throw new Error(`Key not found for hash ${hash}`);
-        if (!item) throw new Error(`Verification key for ${hash} not found`);
-        console.log("Compiling", item.type, key);
-        switch (item.type) {
-          case "collection":
-            if (adminType === "advanced" && compileAdmin) {
-              if (!NFTAgent.verificationKeys.AdvancedCollection) {
-                console.time("compiled AdvancedCollection");
-                NFTAgent.verificationKeys.AdvancedCollection = (
-                  await AdvancedCollection.compile({
-                    cache: this.cache,
-                  })
-                ).verificationKey;
-                console.timeEnd("compiled AdvancedCollection");
-              }
-              if (
-                NFTAgent.verificationKeys.AdvancedCollection?.hash.toJSON() !==
-                hash
-              )
-                throw new Error(
-                  `Expected verification key for ${key} ${adminType} (${hash}) does not match actual AdvancedCollection hash ${NFTAgent.verificationKeys.AdvancedCollection?.hash.toJSON()}`
-                );
-            } else {
-              if (!NFTAgent.verificationKeys.Collection) {
-                console.time("compiled Collection");
-                NFTAgent.verificationKeys.Collection = (
-                  await Collection.compile({
-                    cache: this.cache,
-                  })
-                ).verificationKey;
-                console.timeEnd("compiled Collection");
-              }
-              if (NFTAgent.verificationKeys.Collection?.hash.toJSON() !== hash)
-                throw new Error(
-                  `Expected verification key for ${key} ${adminType} (${hash}) does not match actual Collection hash ${NFTAgent.verificationKeys.Collection?.hash.toJSON()}`
-                );
-            }
-            break;
-
-          case "admin":
-          case "user":
-          case "nft":
-            if (item.type === "admin" && !compileAdmin) break;
-            const contract = contractList[key];
-            if (!contract) throw new Error(`Contract ${key} not found`);
-            if (!NFTAgent.verificationKeys[key]) {
-              console.time(`compiled ${key}`);
-              NFTAgent.verificationKeys[key] = (
-                await contract.compile({
-                  cache: this.cache,
-                })
-              ).verificationKey;
-              console.timeEnd(`compiled ${key}`);
-            }
-            if (NFTAgent.verificationKeys[key].hash.toJSON() !== hash)
-              throw new Error(
-                `Expected verification key for ${key} (${hash}) does not match actual hash ${NFTAgent.verificationKeys[
-                  key
-                ].hash.toJSON()}`
-              );
-            break;
-
-          case "upgrade":
-            throw new Error(`Upgrade key ${key} (${hash}) not supported`);
-        }
-      }
-
-      console.timeEnd("compiled");
-    } catch (error) {
-      console.error("Error in compile, restarting container", error);
-      // Restarting the container, see https://github.com/o1-labs/o1js/issues/1651
-      await this.cloud.forceWorkerRestart();
-      throw error;
+    const { adminType = "standard", verificationKeyHashes } = params;
+    console.time("compiled");
+    for (const hash of verificationKeyHashes) {
+      const name = Object.entries(this.verificationKeyTable).find(
+        ([_, item]) => item.hash === hash
+      )?.[0];
+      if (!name) throw new Error(`Key not found for hash ${hash}`);
+      // Both collections have the same key, and the builder uses only one of the two classes
+      await this.compileContract(
+        name === "Collection" && adminType === "advanced"
+          ? "AdvancedCollection"
+          : name
+      );
     }
+    console.timeEnd("compiled");
+  }
+
+  /** Compiles all contracts for the chain of the cloud, so that the cache has their prover keys. */
+  private async warmup(): Promise<string> {
+    const contracts: { name: string; hash: string; seconds: number }[] = [];
+    for (const name of NFT_CONTRACTS) {
+      const started = Date.now();
+      await this.compileContract(name);
+      contracts.push({
+        name,
+        hash: NFTAgent.verificationKeys[name].hash.toJSON(),
+        seconds: Math.round((Date.now() - started) / 1000),
+      });
+    }
+    return JSON.stringify({ chain: this.cloud.chain, contracts }, null, 2);
   }
 
   public async create(transaction: string): Promise<string | undefined> {
@@ -164,6 +169,22 @@ export class NFTAgent extends zkCloudWorker {
   }
 
   public async execute(transactions: string[]): Promise<string | undefined> {
+    try {
+      return this.cloud.task === "warmup"
+        ? await this.warmup()
+        : await this.prove(transactions);
+    } catch (error) {
+      // The process is shared with other agents. It must be restarted only if it is damaged,
+      // see https://github.com/o1-labs/o1js/issues/1651
+      if (isEnvironmentPoisoned(error)) {
+        console.error("The process is damaged, restarting the worker", error);
+        await this.cloud.forceWorkerRestart();
+      }
+      throw error;
+    }
+  }
+
+  private async prove(transactions: string[]): Promise<string> {
     if (transactions.length === 0) throw new Error("transactions is empty");
     if (this.cloud.task !== "prove") throw new Error("Invalid task");
     const proofs: string[] = [];
@@ -236,13 +257,14 @@ export class NFTAgent extends zkCloudWorker {
           address: args.sender,
           chain: this.cloud.chain,
           developer: "DFST",
-          repo: "nft-agent",
+          repo: this.cloud.repo,
           project: "NFT",
         },
+        env: this.env,
       });
     }
 
-    if (WALLET === undefined) throw new Error("WALLET is undefined");
+    const provingKey = this.wallet;
 
     console.time("prepared tx");
 
@@ -257,14 +279,13 @@ export class NFTAgent extends zkCloudWorker {
     } = await buildNftCollectionLaunchTransaction({
       chain: this.cloud.chain,
       args: args.request,
-      provingKey: WALLET,
+      provingKey,
       provingFee: LAUNCH_FEE,
     });
     const tx = parseTransactionPayloads({ payloads: args, txNew });
 
     if (tx === undefined) throw new Error("tx is undefined");
     await this.compile({
-      compileAdmin: true,
       adminType,
       verificationKeyHashes,
     });
@@ -317,21 +338,21 @@ export class NFTAgent extends zkCloudWorker {
 
   private async transaction(args: NftTransaction): Promise<string> {
     const { txType } = args.request;
-    const {
-      minaSignerPayload,
-      walletPayload,
-      proverPayload,
-      signedData,
-      transaction,
-      ...logArgs
-    } = args;
-    console.log("transaction:", logArgs);
+    // Not the whole request: clients with version 1.x of the packages can send private keys in it
+    console.log("transaction:", {
+      txType,
+      collectionAddress: args.request.collectionAddress,
+      nftAddress: args.request.nftAddress,
+      sender: args.sender,
+      nonce: args.nonce,
+      memo: args.memo,
+    });
 
     if (txType === undefined || args.request.collectionAddress === undefined) {
       throw new Error("One or more required args are undefined");
     }
     const sendTransaction = args.sendTransaction ?? true;
-    if (WALLET === undefined) throw new Error("WALLET is undefined");
+    const provingKey = this.wallet;
 
     console.time("prepared tx");
     let pinPromise: Promise<boolean> | undefined = undefined;
@@ -349,9 +370,10 @@ export class NFTAgent extends zkCloudWorker {
             address: args.sender,
             chain: this.cloud.chain,
             developer: "DFST",
-            repo: "nft-agent",
+            repo: this.cloud.repo,
             project: "NFT",
           },
+          env: this.env,
         });
       }
     }
@@ -380,7 +402,7 @@ export class NFTAgent extends zkCloudWorker {
             | NftTransferTransactionParams
             | NftApproveTransactionParams
           >,
-          provingKey: WALLET,
+          provingKey,
           provingFee: LAUNCH_FEE,
         })
       : await buildNftTransaction({
@@ -391,32 +413,14 @@ export class NFTAgent extends zkCloudWorker {
             | LaunchNftCollectionAdvancedAdminParams
             | NftMintTransactionParams
           >,
-          provingKey: WALLET,
+          provingKey,
           provingFee: TRANSACTION_FEE,
         });
 
     const tx = parseTransactionPayloads({ payloads: args, txNew });
     if (tx === undefined) throw new Error("tx is undefined");
 
-    // const compileOffer = (
-    //   [
-    //     "offer",
-    //     "buy",
-    //     "withdrawOffer",
-    //     "updateOfferWhitelist",
-    //   ] satisfies FungibleTokenTransactionType[] as FungibleTokenTransactionType[]
-    // ).includes(txType);
-    // const compileBid = (
-    //   [
-    //     "bid",
-    //     "sell",
-    //     "withdrawBid",
-    //     "updateBidWhitelist",
-    //   ] satisfies FungibleTokenTransactionType[] as FungibleTokenTransactionType[]
-    // ).includes(txType);
-    const compileAdmin = true;
     await this.compile({
-      compileAdmin,
       adminType,
       verificationKeyHashes,
     });
@@ -501,6 +505,7 @@ export class NFTAgent extends zkCloudWorker {
       ipfsPromise = saveToIPFS({
         data: txJSON,
         filename: `${memo}.json`,
+        env: this.env,
       });
     } catch (error) {
       console.error("Error saving tx to IPFS", error);
@@ -523,58 +528,59 @@ export class NFTAgent extends zkCloudWorker {
       }
     }
 
-    if (
-      this.cloud.isLocalCloud &&
-      txSent?.status === "pending" &&
-      this.cloud.chain !== "zeko:testnet"
-    ) {
+    if (this.cloud.isLocalCloud && txSent?.status === "pending") {
       const txIncluded = await txSent.safeWait();
       console.log(
         `${memo} tx included into block: hash: ${txIncluded.hash} status: ${txIncluded.status}`
       );
     }
     const proofIpfsHash = ipfsPromise ? await ipfsPromise : undefined;
-    this.cloud.publishTransactionMetadata({
-      txId: txSent?.hash,
-      metadata: {
-        custom: {
-          ...metadata,
-          txStatus: txSent?.status,
-          txErrors: txSent?.errors,
-          txHash: txSent?.hash,
-        },
-        jobMetadata: {
-          settlement_txs: txSent?.hash
-            ? [
-                {
-                  chain: this.cloud.chain,
-                  hash: txSent.hash,
-                },
-              ]
-            : undefined,
-          proofs: proofIpfsHash
-            ? [
-                {
-                  storage: {
+    // The transaction is sent already, so an error here must not change the result
+    try {
+      await this.cloud.publishTransactionMetadata({
+        txId: txSent?.hash,
+        metadata: {
+          custom: {
+            ...metadata,
+            txStatus: txSent?.status,
+            txErrors: txSent?.errors,
+            txHash: txSent?.hash,
+          },
+          jobMetadata: {
+            settlement_txs: txSent?.hash
+              ? [
+                  {
+                    chain: this.cloud.chain,
+                    hash: txSent.hash,
+                  },
+                ]
+              : undefined,
+            proofs: proofIpfsHash
+              ? [
+                  {
+                    storage: {
+                      chain: "pinata",
+                      network: this.cloud.chain,
+                      hash: proofIpfsHash,
+                    },
+                  },
+                ]
+              : undefined,
+            data_availability_txs: ipfsHash
+              ? [
+                  {
                     chain: "pinata",
                     network: this.cloud.chain,
-                    hash: proofIpfsHash,
+                    hash: ipfsHash,
                   },
-                },
-              ]
-            : undefined,
-          data_availability_txs: ipfsHash
-            ? [
-                {
-                  chain: "pinata",
-                  network: this.cloud.chain,
-                  hash: ipfsHash,
-                },
-              ]
-            : undefined,
+                ]
+              : undefined,
+          },
         },
-      },
-    });
+      });
+    } catch (error) {
+      console.error("Error publishing transaction metadata", error);
+    }
     const success =
       txSent?.hash !== undefined && txSent?.status == "pending" ? true : false;
     if (success && txSent) {
@@ -593,10 +599,7 @@ export class NFTAgent extends zkCloudWorker {
       success,
 
       tx: txJSON,
-      hash:
-        success || this.cloud.chain !== "zeko:testnet"
-          ? txSent?.hash
-          : undefined,
+      hash: txSent?.hash,
       status: txSent?.status,
       error: String(txSent?.errors ?? ""),
     });
@@ -618,7 +621,7 @@ export class NFTAgent extends zkCloudWorker {
       ),
       task: "txTask",
       maxAttempts: 72,
-      metadata: `tx processing: nft-agent`,
+      metadata: `tx processing: ${this.cloud.repo}`,
       userId: this.cloud.userId,
     });
     if (txId !== undefined) {
@@ -657,7 +660,7 @@ export class NFTAgent extends zkCloudWorker {
   private async run(): Promise<boolean> {
     const taskId = this.cloud.taskId;
     if (taskId === undefined) {
-      console.error("taskId is undefined", this.cloud);
+      console.error("taskId is undefined", { jobId: this.cloud.jobId });
       return false;
     }
     const statusId = "task.status." + taskId;
@@ -666,10 +669,10 @@ export class NFTAgent extends zkCloudWorker {
       await this.cloud.saveDataByKey(statusId, Date.now().toString());
       return true;
     } else if (Date.now() - Number(status) > 1000 * 60 * 15) {
-      console.error(
-        "Task is running for more than 15 minutes, restarting",
-        this.cloud
-      );
+      console.error("Task is running for more than 15 minutes, restarting", {
+        jobId: this.cloud.jobId,
+        taskId,
+      });
       await this.cloud.saveDataByKey(statusId, Date.now().toString());
       return true;
     } else {
@@ -748,22 +751,30 @@ export class NFTAgent extends zkCloudWorker {
         const tx: NFTtransaction = JSON.parse(transaction.transaction);
         if (tx.chain === this.cloud.chain) {
           console.log(`Processing transaction`, tx);
-          const status = await txStatus({
+          const { status, failureReason } = await txStatus({
             hash: tx.hash,
             time: transaction.timeReceived,
             chain: tx.chain,
+            env: this.env,
           });
           if (
             status === "applied" ||
             status === "replaced" ||
             status === "failed"
           ) {
-            const info = await updateNftInfo(tx);
+            if (status === "failed")
+              console.error(`Transaction ${tx.hash} failed`, failureReason);
+            const info = await updateNftInfo({
+              tx,
+              repo: this.cloud.repo,
+              env: this.env,
+            });
             await this.cloud.publishTransactionMetadata({
               txId: tx.hash,
               metadata: {
                 custom: {
                   status,
+                  failureReason,
                   tx,
                   info,
                 },
@@ -796,12 +807,8 @@ export class NFTAgent extends zkCloudWorker {
                   )
                 )
               );
-          } else if (status === "pending") {
-            console.log(`Transaction ${tx.hash} is pending`);
           } else {
-            console.error(
-              `checkTransactions: Transaction ${tx.hash} status is ${status}`
-            );
+            console.log(`Transaction ${tx.hash} is pending`);
           }
         }
       } catch (error) {
@@ -853,15 +860,12 @@ export class NFTAgent extends zkCloudWorker {
     );
     if (
       tx.status === "pending" &&
-      this.cloud.chain !== "mina:local" &&
-      this.cloud.chain !== "zeko:testnet"
+      (this.cloud.chain === "mina:devnet" ||
+        this.cloud.chain === "mina:mainnet")
     ) {
       const nftTransaction: NFTtransaction = {
         hash: tx.hash,
-        chain: this.cloud.chain as
-          | "mina:devnet"
-          | "mina:mainnet"
-          | "zeko:testnet",
+        chain: this.cloud.chain,
         collectionAddress,
         nftAddress,
         jobId,

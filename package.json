@@ -1,47 +1,50 @@
 {
   "name": "nft-agent",
-  "version": "0.6.1",
+  "version": "2.0.0",
   "author": "DFST",
   "type": "module",
   "license": "Apache-2.0",
   "scripts": {
-    "test": "NODE_NO_WARNINGS=1 node --loader=ts-node/esm --enable-source-maps -r dotenv/config --require dotenv/config --env-file=.env --test",
-    "local:agent": "CHAIN=mina:local CLOUD=local DEPLOY=true MINT=true TRANSFER=true SELL=true BUY=true npm run test test/agent.test.ts",
-    "local:cms": "CHAIN=local CLOUD=local DEPLOY=true MINT=true TRANSFER=true SELL=true BUY=true npm run test test/cms.test.ts",
-    "devnet:agent": "CHAIN=mina:devnet DEPLOY=true MINT=true TRANSFER=true SELL=true BUY=true npm run test test/agent.test.ts",
-    "mesa:agent": "CHAIN=mina:testnet CLOUD=local DEPLOY=true MINT=true TRANSFER=true SELL=true BUY=true npm run test test/agent.test.ts",
-    "mesa:agent:restart": "CHAIN=mina:testnet CLOUD=local DEPLOY=false MINT=true TRANSFER=true SELL=true BUY=true KEYS=data/B62qkuW6A5CgXHBvLvXHgTFoviA3qAJ8j2Bofa68Reey13YGhJaSpU1.json npm run test test/agent.test.ts",
-    "zeko:agent": "CHAIN=zeko CLOUD=local DEPLOY=true MINT=true TRANSFER=true SELL=true BUY=true npm run test test/agent.test.ts",
-    "coverage": "rm -rf coverage && c8 npm run local:agent",
+    "typecheck": "tsc --noEmit",
+    "test": "node --enable-source-maps --import tsx --test test/unit.test.ts",
+    "local": "CHAIN=mina:local CLOUD=local DEPLOY=true MINT=true TRANSFER=true SELL=true BUY=true O1JS_BACKEND=${O1JS_BACKEND:-native} node --enable-source-maps --import tsx --test test/agent.test.ts",
+    "devnet:agent:local": "CHAIN=mina:devnet CLOUD=local DEPLOY=true MINT=true TRANSFER=true SELL=true BUY=true O1JS_BACKEND=${O1JS_BACKEND:-native} node --enable-source-maps --import tsx --env-file=data/mesa/secrets.env --env-file=data/mesa/test.env --test test/agent.test.ts",
+    "devnet:agent:restart": "CHAIN=mina:devnet CLOUD=local MINT=true TRANSFER=true SELL=true BUY=true O1JS_BACKEND=${O1JS_BACKEND:-native} node --enable-source-maps --import tsx --env-file=data/mesa/secrets.env --env-file=data/mesa/test.env --test test/agent.test.ts",
+    "devnet:agent:cloud": "CHAIN=mina:devnet DEPLOY=true MINT=true TRANSFER=true SELL=true BUY=true O1JS_BACKEND=${O1JS_BACKEND:-native} node --enable-source-maps --import tsx --env-file=data/mesa/secrets.env --env-file=data/mesa/test.env --test test/agent.test.ts",
+    "cms": "node --enable-source-maps --import tsx --env-file=data/mesa/test.env --test test/cms.test.ts",
+    "coverage": "rm -rf coverage && c8 npm run local",
     "update": "ncu -i -u --root -ws"
   },
-  "node": {
-    "version": ">=22.0.0"
+  "engines": {
+    "node": ">=26"
   },
   "devDependencies": {
-    "@types/node": "^25.9.1",
-    "c8": "^11.0.0",
-    "dotenv": "^17.4.2",
-    "ts-node": "^10.9.2",
+    "@types/node": "^26.6.12",
+    "c8": "^12.0.0",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.3"
   },
-  "packageManager": "npm@11.16.0",
+  "packageManager": "npm@12.2.3",
   "dependencies": {
-    "@apollo/client": "^3.14.0",
-    "@silvana-one/abi": "^1.2.4",
-    "@silvana-one/api": "^1.2.4",
-    "@silvana-one/mina-prover": "^1.2.4",
-    "@silvana-one/mina-utils": "^1.2.4",
-    "@silvana-one/nft": "^1.2.4",
-    "@silvana-one/prover": "^1.2.4",
-    "@silvana-one/storage": "^1.2.4",
-    "@silvana-one/token": "^1.2.4",
-    "@silvana-one/upgradable": "^1.2.4",
-    "graphql": "^16.14.0",
-    "nanoid": "^5.1.11",
-    "o1js": "2.15.0",
-    "pinata": "2.5.6",
+    "@silvana-one/abi": "2.0.0",
+    "@silvana-one/api": "2.0.0",
+    "@silvana-one/mina-prover": "2.0.0",
+    "@silvana-one/mina-utils": "2.0.0",
+    "@silvana-one/nft": "2.0.0",
+    "@silvana-one/prover": "2.0.0",
+    "@silvana-one/storage": "2.0.0",
+    "@silvana-one/token": "2.0.0",
+    "@silvana-one/upgradable": "2.0.0",
+    "nanoid": "^6.0.2",
+    "o1js": "3.1.0",
+    "pinata": "2.8.0",
     "unique-names-generator": "^4.7.1"
+  },
+  "overrides": {
+    "test-exclude": {
+      "glob": "^14.0.9",
+      "minimatch": "^11.0.21"
+    }
   },
   "c8": {
     "extension": [

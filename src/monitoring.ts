@@ -3,13 +3,13 @@ import {
   config,
   getNftInfo,
   NftRequestAnswer,
-  CanonicalBlockchain,
 } from "@silvana-one/api";
+import type { AgentEnv } from "./env.js";
 import { pinIfNeeded } from "./pin.js";
 
 export interface NFTtransaction {
   hash: string;
-  chain: "mina:devnet" | "mina:mainnet" | "zeko:testnet";
+  chain: "mina:devnet" | "mina:mainnet";
   collectionAddress: string;
   nftAddress?: string;
   jobId: string;
@@ -19,14 +19,22 @@ export interface NFTtransaction {
   name: string;
 }
 
-export async function updateNftInfo(
-  tx: NFTtransaction
-): Promise<NftRequestAnswer | undefined> {
+/** Asks the site to read the NFT from the blockchain again, and pins its metadata. */
+export async function updateNftInfo(params: {
+  tx: NFTtransaction;
+  repo: string;
+  env: AgentEnv;
+}): Promise<NftRequestAnswer | undefined> {
+  const { tx, repo, env } = params;
   const { collectionAddress, nftAddress, chain } = tx;
   try {
+    if (!env.MINATOKENS_JWT_KEY)
+      throw new Error("MINATOKENS_JWT_KEY is not set");
     config({
-      apiKey: process.env.MINATOKENS_API_KEY!,
-      chain: tx.chain,
+      apiKey: env.MINATOKENS_JWT_KEY,
+      chain,
+      // another server with the same API, for example a preview deployment
+      baseUrl: env.MINATOKENS_API_URL,
     });
     const info = (
       await getNftInfo({
@@ -46,9 +54,10 @@ export async function updateNftInfo(
           nftAddress: nftAddress,
           chain,
           developer: "DFST",
-          repo: "nft-agent",
+          repo,
           project: "NFT",
         },
+        env,
       });
     }
     return info;

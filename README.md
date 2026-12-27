@@ -1,49 +1,51 @@
-# NFT Standard
+# NFT agent
 
-## Running Tests for NFT Standard
+The agent proves and sends the transactions of the NFT standard in zkCloudWorker: launch of a collection, mint, transfer, approve, sell and buy. The contracts and the transaction builders are in [silvana-lib](https://github.com/SilvanaOne/silvana-lib), version 2.0.0, with o1js 3.1.0.
 
-### Local network
+It needs Node 26 and npm 12.
 
-```sh
-npm run local:all
-```
+## Tasks
 
-The test will take approximately 2 hours to complete on Mac M2 Max
+- `prove`: proves the transactions, and sends them.
+- `warmup`: compiles all contracts for the chain, so that the cache has their prover keys. It needs no transactions.
+- `txTask`: runs later and checks whether the transactions are in a block. The agent starts it itself.
 
-### Lightnet network
-
-```sh
-zk lightnet start
-npm run lightnet:all
-```
-
-The test will take approximately 7 hours to complete on Mac M2 Max
-
-### Devnet network
+## Tests
 
 ```sh
-npm run devnet:all
+npm install
+npm run typecheck
+npm test                    # without proofs, it needs a few seconds
+npm run local               # with proofs, on a local blockchain
+npm run devnet:agent:local  # with proofs, on devnet
 ```
 
-The test will take approximately one day to complete on Mac M2 Max. In case of the devnet node instability, some tests can fail and can be rerun by
-`npm run devnet:auction:rerun`, setting the `RERUN` environment variable to the number of the test to rerun (1-16)
-`npm run devnet:contract:matrix`
-`npm run devnet:zkprogram:matrix`
+`npm run local` and `npm test` need no settings and no network: they replace Pinata with a store in memory. The tests use the native prover, which needs up to 10 GB of memory. `O1JS_BACKEND=wasm` selects WASM.
 
-## Environment
+On devnet, the test saves the keys of the new contracts in `data/<address of the collection>.json`. Use this file to continue with the same collection:
 
 ```sh
-cp .env.example .env
+KEYS=data/B62....json npm run devnet:agent:restart
 ```
 
-Set the environment variables in the .env file for Pinata IPFS, getting the values from the pinata.cloud
+`npm run devnet:agent:cloud` sends the jobs to an agent that is deployed in the cloud.
 
-```
-PINATA_IPFS_GATEWAY=https://.....mypinata.cloud/ipfs/
-PINATA_GATEWAY_TOKEN=gFu...
-PINATA_JWT=eyJhb...
-IPFS_PIN_URL=https://api.pinata.cloud/pinning/pinFileToIPFS
-```
+## Settings
+
+The agent reads these variables:
+
+| Name | Value |
+|---|---|
+| `WALLET` | The address that gets the fees for the proofs. Clients must build their transactions with the same address |
+| `PINATA_JWT` | A key of Pinata that can write and read files |
+| `PINATA_GATEWAY_URL` | The host of the Pinata gateway, without `https://` |
+| `PINATA_GATEWAY_API_KEY` | The token of the gateway |
+| `PINATA_IPFS_GATEWAY`, `PINATA_GATEWAY_TOKEN` | The same gateway for silvana-lib: `https://<host>/ipfs/` and the token |
+| `MINATOKENS_JWT_KEY` | The API key of the site |
+| `MINATOKENS_API_URL` | Optional, another server with the same API, for example `https://<host>/api/v1/` |
+| `BLOCKBERRY_API` | Optional, a key of Blockberry. Without it, the agent finds only transactions in the last 20 blocks |
+
+The devnet tests read `data/mesa/secrets.env` and `data/mesa/test.env`. The second file has `WALLET` and `TEST_KEYS_FILE`, a JSON file with the test accounts: `{ "accounts": [{ "role", "publicKey", "privateKey" }] }`. The roles are `admin`, `user1` to `user4`, `topup`, `bidder` and `buyer`. For `devnet:agent:cloud`, it also has `JWT` and `ZKCW_API_URL`. Git ignores the folder `data`.
 
 ## Examples
 

@@ -1,34 +1,21 @@
-import { pinToPinata, fetchPin } from "./pinata.js";
+import type { AgentEnv } from "./env.js";
+import { isPinned, pinToPinata, PinKeyvalues } from "./pinata.js";
 
+/** Returns true if the file was not in the Pinata account and Pinata has accepted the request to add it. */
 export async function pinIfNeeded(params: {
   hash: string;
-  keyvalues: {
-    name: string;
-    collectionAddress: string;
-    nftAddress?: string;
-    address?: string;
-    chain: string;
-    developer: string;
-    repo: string;
-    project: string;
-  };
+  keyvalues: PinKeyvalues;
+  env: AgentEnv;
 }): Promise<boolean> {
-  const { hash, keyvalues } = params;
+  const { hash, env } = params;
   try {
-    let pinned = false;
-    const pinataPin = await fetchPin(hash);
-    if (pinataPin) {
-      //console.log("Already pinned to Pinata", hash);
-    } else {
-      console.log("Pinning to Pinata", hash);
-      const result = await pinToPinata(params);
-      console.log("Pinata pin result:", { hash, result });
-      pinned = true;
-    }
-
-    return pinned;
-  } catch (error) {
-    console.error("pinIfNeeded error", { hash, error });
+    if (await isPinned({ hash, env })) return false;
+    console.log("Pinning to Pinata", hash);
+    const status = await pinToPinata(params);
+    console.log("Pinata pin result:", { hash, status });
+    return true;
+  } catch (error: any) {
+    console.error("pinIfNeeded error", { hash, error: error?.message });
     return false;
   }
 }
