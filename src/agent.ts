@@ -584,16 +584,20 @@ export class NFTAgent extends zkCloudWorker {
     const success =
       txSent?.hash !== undefined && txSent?.status == "pending" ? true : false;
     if (success && txSent) {
-      await this.saveTransaction({
-        tx: txSent,
-        name: memo,
-        operation: txType,
-        collectionAddress,
-        nftAddress,
-        jobId: this.cloud.jobId,
-        sender,
-        price,
-      });
+      try {
+        await this.saveTransaction({
+          tx: txSent,
+          name: memo,
+          operation: txType,
+          collectionAddress,
+          nftAddress,
+          jobId: this.cloud.jobId,
+          sender,
+          price,
+        });
+      } catch (error) {
+        console.error("Error saving the sent transaction", error);
+      }
     }
     return this.stringifyJobResult({
       success,
@@ -790,23 +794,14 @@ export class NFTAgent extends zkCloudWorker {
             });
             await this.cloud.deleteTransaction(transaction.txId);
             if (status === "replaced")
-              await this.cloud.saveFile(
-                `${this.cloud.chain}-replaced-${tx.hash}.json`,
-                Buffer.from(
-                  JSON.stringify(
-                    {
-                      time: Date.now(),
-                      timeISO: new Date(Date.now()).toISOString(),
-                      hash: tx.hash,
-                      status: status,
-                      tx,
-                      transaction,
-                    },
-                    null,
-                    2
-                  )
-                )
-              );
+              await this.saveCopy(`replaced-${tx.hash}`, {
+                time: Date.now(),
+                timeISO: new Date(Date.now()).toISOString(),
+                hash: tx.hash,
+                status: status,
+                tx,
+                transaction,
+              });
           } else {
             console.log(`Transaction ${tx.hash} is pending`);
           }
@@ -816,6 +811,21 @@ export class NFTAgent extends zkCloudWorker {
       }
     }
     return "txs processed";
+  }
+
+  /**
+   * Saves a copy in the storage of the cloud. Nothing reads it later, so an error is only logged.
+   * The cloud accepts only letters, digits, dots, hyphens and underscores in the name.
+   */
+  private async saveCopy(name: string, content: object): Promise<void> {
+    try {
+      await this.cloud.saveFile(
+        `${this.cloud.chain}-${name}.json`.replaceAll(":", "-"),
+        Buffer.from(JSON.stringify(content, null, 2))
+      );
+    } catch (error) {
+      console.error("Error saving a copy of the transaction", error);
+    }
   }
 
   private async saveTransaction(params: {
@@ -839,25 +849,14 @@ export class NFTAgent extends zkCloudWorker {
       price,
     } = params;
     const time = Date.now();
-    await this.cloud.saveFile(
-      `${this.cloud.chain}-${operation}-${name}-${
-        tx.hash ? tx.hash : Date.now()
-      }.json`,
-      Buffer.from(
-        JSON.stringify(
-          {
-            time,
-            timeISO: new Date(time).toISOString(),
-            hash: tx.hash,
-            status: tx.status,
-            errors: tx.errors,
-            tx: tx.toJSON(),
-          },
-          null,
-          2
-        )
-      )
-    );
+    await this.saveCopy(`${operation}-${tx.hash}`, {
+      time,
+      timeISO: new Date(time).toISOString(),
+      hash: tx.hash,
+      status: tx.status,
+      errors: tx.errors,
+      tx: tx.toJSON(),
+    });
     if (
       tx.status === "pending" &&
       (this.cloud.chain === "mina:devnet" ||

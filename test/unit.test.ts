@@ -192,6 +192,62 @@ describe("Contracts", () => {
   });
 });
 
+describe("Sent transaction", () => {
+  /** Sends a transaction that the node accepts, with a memo that is not a valid file name. */
+  async function send(cloud: TestCloud) {
+    const tx = {
+      hash: HASH,
+      status: "pending",
+      errors: [],
+      toJSON: () => "{}",
+      safeSend: async () => tx,
+      safeWait: async () => ({ hash: HASH, status: "included" }),
+    };
+    const result = await new NFTAgent(cloud)["sendTransaction"]({
+      tx: tx as any,
+      txJSON: "",
+      memo: "mint NFT ../Tom & Jerry #1",
+      metadata: {} as any,
+      txType: "nft:mint",
+      collectionAddress: "collection",
+      nftAddress: "nft",
+      sender: "sender",
+    });
+    const { success, hash } = JSON.parse(result);
+    return { success, hash };
+  }
+
+  it("should save it under a name that every cloud accepts", async () => {
+    const cloud = createCloud();
+    const names: string[] = [];
+    cloud.saveFile = async (name) => {
+      names.push(name);
+    };
+    assert.deepStrictEqual(await send(cloud), { success: true, hash: HASH });
+    assert.deepStrictEqual(names, [`mina-devnet-nft-mint-${HASH}.json`]);
+    assert.match(names[0], /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/);
+  });
+
+  it("should not report it as failed if the cloud cannot save it", async () => {
+    const refuse = async () => {
+      throw new Error("the cloud does not work");
+    };
+    const cloud = createCloud();
+    const followed: unknown[] = [];
+    cloud.saveFile = refuse;
+    cloud.sendTransactions = async (transactions) => {
+      followed.push(...transactions);
+      return [];
+    };
+    assert.deepStrictEqual(await send(cloud), { success: true, hash: HASH });
+    // a copy that is not saved is no reason not to follow the transaction
+    assert.strictEqual(followed.length, 1);
+
+    cloud.addTask = refuse;
+    assert.deepStrictEqual(await send(cloud), { success: true, hash: HASH });
+  });
+});
+
 describe("Pinata", () => {
   const ipfs = useLocalIpfs();
   const keyvalues = {
