@@ -7,8 +7,10 @@ It needs Node 26 and npm 12.
 ## Tasks
 
 - `prove`: proves the transactions, and sends them.
-- `warmup`: compiles all contracts for the chain, so that the cache has their prover keys. It needs no transactions.
+- `warmup`: compiles all contracts for the chain, so that the cache has their prover keys. It needs no transactions. Run it once for each chain after an update of o1js or of the contracts, before other jobs.
 - `txTask`: runs later and checks whether the transactions are in a block. The agent starts it itself.
+
+The agent always uses the native prover of o1js, and it reads the prover keys from the cache. With a full cache, all contracts need 3 to 4 GB of memory. Without it, they need up to 9 GB. If files are missing in the cache, the log says `prover cache is incomplete`.
 
 ## Tests
 

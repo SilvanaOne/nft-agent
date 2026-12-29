@@ -42,7 +42,7 @@ import { nanoid } from "nanoid";
 import { txStatus } from "./txstatus.js";
 import { updateNftInfo, NFTtransaction } from "./monitoring.js";
 import { AgentEnv, agentEnv } from "./env.js";
-import { proverCache } from "./cache.js";
+import { countedCache, proverCache } from "./cache.js";
 
 /** All contracts that a transaction of the agent can need. */
 const NFT_CONTRACTS = [
@@ -109,11 +109,13 @@ export class NFTAgent extends zkCloudWorker {
     if (!NFT_CONTRACTS.includes(name) || !contract || !expected)
       throw new Error(`Contract ${name} is not supported`);
     if (!NFTAgent.verificationKeys[name]) {
+      const { cache, report } = countedCache(this.cache);
       console.time(`compiled ${name}`);
       NFTAgent.verificationKeys[name] = (
-        await contract.compile({ cache: this.cache })
+        await contract.compile({ cache })
       ).verificationKey;
       console.timeEnd(`compiled ${name}`);
+      report(name);
     }
     const actual = NFTAgent.verificationKeys[name].hash.toJSON();
     if (actual !== expected)

@@ -17,3 +17,33 @@ export function proverCache(
   );
   return atomicFileSystemCache(folder, { readOnly: cloud.cacheReadOnly });
 }
+
+/**
+ * Counts the files that a compilation reads from the cache. Without them it is slow and needs much more memory,
+ * up to the limit of the worker, so missing files must show in the log.
+ */
+export function countedCache(cache: Cache): {
+  cache: Cache;
+  report: (contract: string) => void;
+} {
+  let found = 0;
+  let missing = 0;
+  return {
+    cache: {
+      ...cache,
+      read(header) {
+        const data = cache.read(header);
+        if (data === undefined) missing++;
+        else found++;
+        return data;
+      },
+    },
+    report(contract) {
+      if (missing > 0)
+        console.warn(
+          `prover cache is incomplete: ${contract} missed ${missing} of ${found + missing} files. Run the task "warmup" for this chain.`
+        );
+      else console.log(`prover cache: ${contract} read ${found} files`);
+    },
+  };
+}
